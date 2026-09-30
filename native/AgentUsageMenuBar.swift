@@ -26,6 +26,16 @@ struct ToolUsage {
     var note: String?            // e.g. "5h limit removed (Jul 2026)"
 }
 
+// Both sources only refresh when the tool runs, so an idle tool keeps showing
+// its last % after the window has reset. A window whose reset time has passed
+// is 0% used; the next reset is unknown until the tool runs again.
+func rolledForward(_ t: ToolUsage, now: Date = Date()) -> ToolUsage {
+    var t = t
+    if let r = t.fiveReset, r <= now, t.fivePct != nil { t.fivePct = 0; t.fiveReset = nil }
+    if let r = t.weekReset, r <= now, t.weekPct != nil { t.weekPct = 0; t.weekReset = nil }
+    return t
+}
+
 // MARK: - Claude reader (statusline snapshot)
 
 func snapshotURL() -> URL {
@@ -203,11 +213,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func tools() -> [ToolUsage] {
         var t: [ToolUsage] = []
-        if let c = readClaude() { t.append(c) } else {
+        if let c = readClaude() { t.append(rolledForward(c)) } else {
             t.append(ToolUsage(label: "CC", name: "Claude Code", fivePct: nil, weekPct: nil,
                                fiveReset: nil, weekReset: nil, updatedAt: nil, note: "no snapshot yet"))
         }
-        if let x = readCodex() { t.append(x) } else {
+        if let x = readCodex() { t.append(rolledForward(x)) } else {
             t.append(ToolUsage(label: "CX", name: "Codex", fivePct: nil, weekPct: nil,
                                fiveReset: nil, weekReset: nil, updatedAt: nil, note: "run Codex once"))
         }
