@@ -86,12 +86,46 @@ export function restartAgent(homeDir = os.homedir()) {
   if (!launchAgentStatus(homeDir).loaded) {
     launchctl(['bootstrap', guiDomain(), plist]);
   }
-  // Force a fresh start even if it is already running.
-  launchctl(['kickstart', '-k', serviceTarget()]);
-  const st = launchAgentStatus(homeDir);
-  return st.running
-    ? { ok: true, message: `menu-bar app running (pid ${st.pid}).` }
-    : { ok: false, message: 'could not start the menu-bar app — try ./native/install.sh.' };
+  // Force a fresh start even if it is already running. Right after the binary
+  // is rebuilt, macOS can kill the first spawn (OS_REASON_CODESIGNING) a moment
+  // after it gets a PID, so a single status check reports a dead process as
+  // running. Retry the kickstart and only report success for a PID that lasts.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    launchctl(['kickstart', '-k', serviceTarget()]);
+    const pid = waitForStablePid(() => launchAgentStatus(homeDir).pid, sleepMs);
+    if (pid !== null) return { ok: true, message: `menu-bar app running (pid ${pid}).` };
+  }
+  return { ok: false, message: 'could not start the menu-bar app — try ./native/install.sh.' };
+}
+
+/**
+ * Block the thread for `ms` milliseconds (the CLI is synchronous).
+ * @param {number} ms
+ */
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * Poll `probe` until the same PID is seen on `checks` reads in a row, `gapMs`
+ * apart. A PID that changes or vanishes between reads did not survive. Kept
+ * pure (probe + sleep injected) so it is unit-tested.
+ * @param {() => number | null} probe
+ * @param {(ms: number) => void} sleep
+ * @param {{ checks?: number, gapMs?: number, tries?: number }} [opts]
+ * @returns {number | null}
+ */
+export function waitForStablePid(probe, sleep, { checks = 3, gapMs = 500, tries = 8 } = {}) {
+  let last = null;
+  let streak = 0;
+  for (let i = 0; i < tries; i++) {
+    const pid = probe();
+    streak = pid !== null && pid === last ? streak + 1 : pid !== null ? 1 : 0;
+    last = pid;
+    if (streak >= checks) return pid;
+    sleep(gapMs);
+  }
+  return null;
 }
 
 /**
