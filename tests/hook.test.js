@@ -75,3 +75,25 @@ test('compactLine formats both windows', () => {
     '⧗ 5h 9% · wk 22%',
   );
 });
+
+test('history.jsonl gets one line per change, none when nothing moved', async () => {
+  const env = tmpEnv('history');
+  const dir = path.dirname(env.AGENT_USAGE_BAR_SNAPSHOT);
+  const run = (seven, now) =>
+    runHook({
+      argv: ['--quiet'],
+      env,
+      now,
+      stdin: Readable.from([JSON.stringify({ session_id: 's1', rate_limits: { seven_day: { used_percentage: seven, resets_at: 1769097599 } } })]),
+    });
+  await run(84.3, 1000);
+  await run(84.3, 2000);
+  await run(84.4, 3000);
+  const file = fs.readdirSync(dir).includes('history.jsonl') ? path.join(dir, 'history.jsonl') : null;
+  assert.ok(file, 'history.jsonl written next to the snapshot');
+  const lines = fs.readFileSync(file, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(lines.map((l) => [l.ts, l.sevenDay, l.rawSeven, l.sessionId]), [
+    [1000, 84.3, 84.3, 's1'],
+    [3000, 84.4, 84.4, 's1'],
+  ]);
+});

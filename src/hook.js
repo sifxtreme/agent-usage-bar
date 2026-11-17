@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { parseStatuslinePayload } from './parse.js';
-import { writeSnapshot } from './snapshot.js';
+import { writeSnapshot, readSnapshot, appendHistoryIfChanged } from './snapshot.js';
 import { fmtPercent } from './format.js';
 
 /**
@@ -65,7 +65,16 @@ export async function runHook(deps = {}) {
   const usage = parseStatuslinePayload(payload);
   if (usage) {
     try {
-      writeSnapshot(usage, { now: deps.now ?? Date.now(), env });
+      const now = deps.now ?? Date.now();
+      const prev = readSnapshot(env);
+      writeSnapshot(usage, { now, env });
+      const rate = /** @type {any} */ (payload)?.rate_limits;
+      appendHistoryIfChanged(prev, usage, {
+        now,
+        env,
+        raw: { five: rate?.five_hour?.used_percentage, seven: rate?.seven_day?.used_percentage },
+        sessionId: /** @type {any} */ (payload)?.session_id,
+      });
     } catch {
       // Never let a snapshot write break the user's statusline.
     }

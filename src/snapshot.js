@@ -93,3 +93,34 @@ export function writeSnapshot(usage, opts = {}) {
   fs.renameSync(tmp, target); // atomic within the same filesystem
   return next;
 }
+
+/**
+ * Append one line to history.jsonl (next to the snapshot) when the usage changed since the last snapshot.
+ * Asif 2026-11-16: "we want to track this as best as we can ... to understand where usage goes ... so we can
+ * optimize later". The hourly copy in Cortana could only place a change within an hour; this records the
+ * moment of every step, with the raw used_percentage (unrounded) and the session whose render saw it.
+ * @param {Snapshot | null} prev  the snapshot before this render
+ * @param {{ fiveHour: number|null, sevenDay: number|null, fiveHourResetAt: number|null, sevenDayResetAt: number|null }} usage
+ * @param {{ now: number, env?: NodeJS.ProcessEnv, raw?: { five?: unknown, seven?: unknown }, sessionId?: unknown }} opts
+ * @returns {boolean} true when a line was written
+ */
+export function appendHistoryIfChanged(prev, usage, opts) {
+  const changed =
+    !prev ||
+    prev.sevenDay !== usage.sevenDay ||
+    prev.fiveHour !== usage.fiveHour ||
+    prev.sevenDayResetAt !== usage.sevenDayResetAt;
+  if (!changed) return false;
+  const line = JSON.stringify({
+    ts: opts.now,
+    sevenDay: usage.sevenDay,
+    fiveHour: usage.fiveHour,
+    rawSeven: opts.raw?.seven ?? null,
+    rawFive: opts.raw?.five ?? null,
+    sevenDayResetAt: usage.sevenDayResetAt,
+    fiveHourResetAt: usage.fiveHourResetAt,
+    sessionId: typeof opts.sessionId === 'string' ? opts.sessionId : null,
+  });
+  fs.appendFileSync(path.join(path.dirname(snapshotPath(opts.env)), 'history.jsonl'), line + '\n', { mode: 0o600 });
+  return true;
+}
