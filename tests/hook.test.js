@@ -42,10 +42,10 @@ test('hook writes a snapshot from the statusline payload and prints a line', asy
   });
 
   const snap = readSnapshot(env);
-  assert.equal(snap?.fiveHour, 9);
+  assert.equal(snap?.fiveHour, 8.6);
   assert.equal(snap?.sevenDay, 22);
   assert.equal(snap?.updatedAt, 5000);
-  assert.match(printed, /5h 9% · wk 22%/);
+  assert.match(printed, /5h 8.6% · wk 22%/);
 });
 
 test('--quiet writes the snapshot but prints nothing', async () => {

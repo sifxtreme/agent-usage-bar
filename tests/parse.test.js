@@ -11,7 +11,7 @@ test('parses the official statusline rate_limits shape', () => {
       seven_day: { used_percentage: 22, resets_at: 1769097599 },
     },
   });
-  assert.equal(usage?.fiveHour, 9); // rounded
+  assert.equal(usage?.fiveHour, 8.6); // one decimal kept
   assert.equal(usage?.sevenDay, 22);
   assert.equal(usage?.fiveHourResetAt, 1768672799 * 1000); // seconds -> ms
   assert.equal(usage?.sevenDayResetAt, 1769097599 * 1000);
@@ -42,7 +42,7 @@ test('keeps one window when the other is absent', () => {
 test('clampPercent clamps, rounds, and rejects non-numbers', () => {
   assert.equal(clampPercent(150), 100);
   assert.equal(clampPercent(-5), 0);
-  assert.equal(clampPercent(8.6), 9);
+  assert.equal(clampPercent(8.64), 8.6); // one decimal kept
   assert.equal(clampPercent('9'), null);
   assert.equal(clampPercent(NaN), null);
 });
