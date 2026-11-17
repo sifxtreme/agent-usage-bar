@@ -105,11 +105,16 @@ export function writeSnapshot(usage, opts = {}) {
  * @returns {boolean} true when a line was written
  */
 export function appendHistoryIfChanged(prev, usage, opts) {
+  // Compare with the last LOGGED line, not the snapshot: the snapshot keeps an old fiveHour when the payload
+  // omits it, which made every render look like a change.
+  const file = path.join(path.dirname(snapshotPath(opts.env)), 'history.jsonl');
+  const last = lastLine(file);
   const changed =
-    !prev ||
-    prev.sevenDay !== usage.sevenDay ||
-    prev.fiveHour !== usage.fiveHour ||
-    prev.sevenDayResetAt !== usage.sevenDayResetAt;
+    !last ||
+    last.sevenDay !== usage.sevenDay ||
+    last.fiveHour !== usage.fiveHour ||
+    last.sevenDayResetAt !== usage.sevenDayResetAt;
+  void prev;
   if (!changed) return false;
   const line = JSON.stringify({
     ts: opts.now,
@@ -121,6 +126,25 @@ export function appendHistoryIfChanged(prev, usage, opts) {
     fiveHourResetAt: usage.fiveHourResetAt,
     sessionId: typeof opts.sessionId === 'string' ? opts.sessionId : null,
   });
-  fs.appendFileSync(path.join(path.dirname(snapshotPath(opts.env)), 'history.jsonl'), line + '\n', { mode: 0o600 });
+  fs.appendFileSync(file, line + '\n', { mode: 0o600 });
   return true;
+}
+
+/** The last JSON line of a file (reads only its tail), or null. */
+function lastLine(file) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const size = fs.fstatSync(fd).size;
+      const len = Math.min(size, 4096);
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, size - len);
+      const lines = buf.toString('utf8').trim().split('\n');
+      return JSON.parse(lines[lines.length - 1]);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
 }
