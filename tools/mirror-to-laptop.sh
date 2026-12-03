@@ -7,7 +7,7 @@
 # ~/.codex/sessions/9999/studio/mirror/rollout-studio.jsonl with its time kept.
 # Run every minute by the Cortana job usage-bar-mirror. --dry-run prints what it would copy.
 set -u
-LAPTOP=${USAGE_BAR_LAPTOP:-a-ahmed}
+LAPTOP=${USAGE_BAR_LAPTOP:-laptop}   # the ssh name every Mac shares (~/.ssh/config); the Tailscale name a-ahmed died 2026-12-02
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=5)
 snap="$HOME/.claude/usage-bar/usage.json"
 roll=$(ls -t "$HOME"/.codex/sessions/*/*/*/rollout-*.jsonl 2>/dev/null | grep -v /9999/ | head -1)
