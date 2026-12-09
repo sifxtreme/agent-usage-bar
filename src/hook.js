@@ -67,9 +67,9 @@ export async function runHook(deps = {}) {
     try {
       const now = deps.now ?? Date.now();
       const prev = readSnapshot(env);
-      writeSnapshot(usage, { now, env });
+      const written = writeSnapshot(usage, { now, env });
       const rate = /** @type {any} */ (payload)?.rate_limits;
-      appendHistoryIfChanged(prev, usage, {
+      appendHistoryIfChanged(prev, written, {
         now,
         env,
         raw: { five: rate?.five_hour?.used_percentage, seven: rate?.seven_day?.used_percentage },

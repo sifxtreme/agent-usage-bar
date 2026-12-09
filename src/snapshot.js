@@ -58,6 +58,28 @@ export function readSnapshot(env = process.env) {
 }
 
 /**
+ * Merge one window (5 h or 7 d) of a new payload into the previous snapshot.
+ * Used % only rises inside one window. Long-lived sessions keep sending the % they saw at their last API
+ * reply (2026-12-09: sessions froze at 20, 31, 32, 36 and 69 for hours while the real figure was 87, and each
+ * one overwrote usage.json when it rendered). A LOWER % with the same or an older reset time is stale: keep
+ * the previous value. A newer reset time is a new window: accept it.
+ * @param {number | null | undefined} prevPct
+ * @param {number | null | undefined} prevReset
+ * @param {number | null} pct
+ * @param {number | null} reset
+ * @returns {{ pct: number | null, resetAt: number | null }}
+ */
+export function mergeWindow(prevPct, prevReset, pct, reset) {
+  const stale =
+    pct !== null &&
+    typeof prevPct === 'number' &&
+    pct < prevPct &&
+    (reset === null || typeof prevReset !== 'number' || reset <= prevReset);
+  if (stale) return { pct: prevPct ?? null, resetAt: prevReset ?? null };
+  return { pct: pct ?? prevPct ?? null, resetAt: reset ?? prevReset ?? null };
+}
+
+/**
  * Atomically write the snapshot (temp file + rename) with 0600 perms.
  *
  * Hardening: individual null fields fall back to the previous snapshot so we
@@ -73,14 +95,17 @@ export function writeSnapshot(usage, opts = {}) {
   const now = opts.now ?? Date.now();
   const prev = readSnapshot(env);
 
+  const five = mergeWindow(prev?.fiveHour, prev?.fiveHourResetAt, usage.fiveHour, usage.fiveHourResetAt);
+  const seven = mergeWindow(prev?.sevenDay, prev?.sevenDayResetAt, usage.sevenDay, usage.sevenDayResetAt);
+
   /** @type {Snapshot} */
   const next = {
     schema: SNAPSHOT_SCHEMA,
     updatedAt: now,
-    fiveHour: usage.fiveHour ?? prev?.fiveHour ?? null,
-    sevenDay: usage.sevenDay ?? prev?.sevenDay ?? null,
-    fiveHourResetAt: usage.fiveHourResetAt ?? prev?.fiveHourResetAt ?? null,
-    sevenDayResetAt: usage.sevenDayResetAt ?? prev?.sevenDayResetAt ?? null,
+    fiveHour: five.pct,
+    sevenDay: seven.pct,
+    fiveHourResetAt: five.resetAt,
+    sevenDayResetAt: seven.resetAt,
   };
 
   const target = snapshotPath(env);

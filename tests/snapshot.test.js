@@ -68,3 +68,22 @@ test('a corrupt snapshot file reads back as null, not a throw', () => {
   fs.writeFileSync(env.AGENT_USAGE_BAR_SNAPSHOT, '{ this is not json');
   assert.equal(readSnapshot(env), null);
 });
+
+test('a stale session with a lower weekly % cannot lower the snapshot (two writers)', () => {
+  const env = tmpEnv('stale');
+  const reset = 1796832000000;
+  writeSnapshot({ fiveHour: 4, sevenDay: 87, fiveHourResetAt: 1, sevenDayResetAt: reset }, { now: 1, env });
+  // Frozen session: same window, lower figure.
+  writeSnapshot({ fiveHour: 4, sevenDay: 32, fiveHourResetAt: 1, sevenDayResetAt: reset }, { now: 2, env });
+  assert.equal(readSnapshot(env)?.sevenDay, 87);
+  writeSnapshot({ fiveHour: 4, sevenDay: 88, fiveHourResetAt: 1, sevenDayResetAt: reset }, { now: 3, env });
+  writeSnapshot({ fiveHour: 4, sevenDay: 31, fiveHourResetAt: 1, sevenDayResetAt: reset }, { now: 4, env });
+  assert.equal(readSnapshot(env)?.sevenDay, 88);
+});
+
+test('a lower % with a newer reset time is a new window and is accepted', () => {
+  const env = tmpEnv('newwin');
+  writeSnapshot({ fiveHour: 4, sevenDay: 87, fiveHourResetAt: 1, sevenDayResetAt: 100 }, { now: 1, env });
+  writeSnapshot({ fiveHour: 1, sevenDay: 2, fiveHourResetAt: 1, sevenDayResetAt: 200 }, { now: 2, env });
+  assert.equal(readSnapshot(env)?.sevenDay, 2);
+});
