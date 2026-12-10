@@ -21,6 +21,8 @@ A menu-bar **reader** — a native Swift app (recommended), or a SwiftBar plugin
 Claude Code statusline ──▶ hook writes ~/.claude/usage-bar/usage.json ──▶ menu-bar reader
 ```
 
+The hook merges each window (5 h, 7 d) into the previous snapshot. A **lower** % with the same or an older reset time is stale: the previous value stays. A newer reset time starts a new window and is accepted. Frozen sessions otherwise overwrite the file with an old figure (e.g. 20% while the real figure is 87%).
+
 ## Requirements
 
 - macOS.
