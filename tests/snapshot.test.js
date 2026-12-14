@@ -122,10 +122,26 @@ test('early reset: an API reply makes a session believed even when its figure di
   const send = (/** @type {string} */ sessionId, /** @type {number} */ sevenDay, /** @type {number} */ apiMs) =>
     writeSnapshot({ fiveHour: null, sevenDay, fiveHourResetAt: null, sevenDayResetAt: reset }, { now: apiMs, env, sessionId, apiMs });
   send('old', 98, 1);
-  send('new', 3, 2); // first sight: may only raise
+  send('new', 3, 2); // first sight: never moves the window
   assert.equal(readSnapshot(env)?.sevenDay, 98);
   send('new', 3, 3); // it replied since, still 3
   assert.equal(readSnapshot(env)?.sevenDay, 3);
   send('old', 98, 1); // idle: same API time, a repeat
   assert.equal(readSnapshot(env)?.sevenDay, 3);
+});
+
+// Review of a88a492: an idle pre-reset session not yet in sessions.json put the bar back to 98 on its first render.
+test('a session seen for the first time cannot raise the window, but its next reply can', () => {
+  const env = tmpEnv('unseen');
+  const reset = 1796832000000;
+  const send = (/** @type {string} */ sessionId, /** @type {number} */ sevenDay, /** @type {number} */ apiMs) =>
+    writeSnapshot({ fiveHour: null, sevenDay, fiveHourResetAt: null, sevenDayResetAt: reset }, { now: apiMs, env, sessionId, apiMs });
+  send('live', 3, 1);
+  send('idle', 98, 2);
+  send('idle', 98, 2);
+  assert.equal(readSnapshot(env)?.sevenDay, 3);
+  send('fresh', 5, 3);
+  assert.equal(readSnapshot(env)?.sevenDay, 3);
+  send('fresh', 5, 4); // it replied since
+  assert.equal(readSnapshot(env)?.sevenDay, 5);
 });

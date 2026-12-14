@@ -62,8 +62,8 @@ export function readSnapshot(env = process.env) {
  * Long-lived sessions keep sending the % they saw at their last API reply (2026-12-09: sessions froze at 20, 31,
  * 32, 36 and 69 while the real figure was 87). `fresh` says whether the session had an API reply since its last
  * render (its API time or its figure changed): true = believe it, up or down (an early reset keeps resets_at and
- * lowers the %, 2026-12-14: the bar sat at 98 while the meter read 3); false = a repeat (never moves the snapshot);
- * undefined = first sight of the session (may only raise). A reading from an older window is always stale. A window whose reset time has passed is dropped.
+ * lowers the %, 2026-12-14: the bar sat at 98 while the meter read 3); false = a repeat, or the first sight of a session, which may be
+ * holding a pre-reset figure (never moves the snapshot); undefined = a payload with no session id (may only raise). A reading from an older window is always stale. A window whose reset time has passed is dropped.
  * @param {number | null | undefined} prevPct
  * @param {number | null | undefined} prevReset
  * @param {number | null} pct
@@ -131,7 +131,7 @@ export function writeSnapshot(usage, opts = {}) {
     const changed = !last || replied || last[key] !== pct;
     const m = mergeWindow(prev?.[key], prev?.[resetKey], pct, usage[resetKey], {
       now,
-      fresh: replied ? true : typeof last?.[key] === 'number' ? changed : undefined,
+      fresh: replied || (typeof last?.[key] === 'number' && changed) ? true : id ? false : undefined,
     });
     merged[key] = m;
     // Once per new value, not on every render.
