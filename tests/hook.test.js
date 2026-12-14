@@ -79,7 +79,7 @@ test('compactLine formats both windows', () => {
 test('history.jsonl gets one line per change, none when nothing moved', async () => {
   const env = tmpEnv('history');
   const dir = path.dirname(env.AGENT_USAGE_BAR_SNAPSHOT);
-  const run = (seven, now) =>
+  const run = (/** @type {number} */ seven, /** @type {number} */ now) =>
     runHook({
       argv: ['--quiet'],
       env,
@@ -102,7 +102,7 @@ test('history ignores a stale fiveHour kept in the snapshot', async () => {
   const env = tmpEnv('history-stale');
   const dir = path.dirname(env.AGENT_USAGE_BAR_SNAPSHOT);
   fs.writeFileSync(env.AGENT_USAGE_BAR_SNAPSHOT, JSON.stringify({ schema: 1, updatedAt: 1, fiveHour: 4, sevenDay: 84, fiveHourResetAt: null, sevenDayResetAt: 1769097599000 }));
-  const run = (now) => runHook({ argv: ['--quiet'], env, now, stdin: Readable.from([JSON.stringify({ rate_limits: { seven_day: { used_percentage: 84, resets_at: 1769097599 } } })]) });
+  const run = (/** @type {number} */ now) => runHook({ argv: ['--quiet'], env, now, stdin: Readable.from([JSON.stringify({ rate_limits: { seven_day: { used_percentage: 84, resets_at: 1769097599 } } })]) });
   await run(1000);
   await run(2000);
   await run(3000);

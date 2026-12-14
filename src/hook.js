@@ -67,13 +67,13 @@ export async function runHook(deps = {}) {
     try {
       const now = deps.now ?? Date.now();
       const prev = readSnapshot(env);
-      const written = writeSnapshot(usage, { now, env });
-      const rate = /** @type {any} */ (payload)?.rate_limits;
+      const { rate_limits: rate, session_id: sessionId, cost } = /** @type {any} */ (payload);
+      const written = writeSnapshot(usage, { now, env, sessionId, apiMs: cost?.total_api_duration_ms });
       appendHistoryIfChanged(prev, written, {
         now,
         env,
         raw: { five: rate?.five_hour?.used_percentage, seven: rate?.seven_day?.used_percentage },
-        sessionId: /** @type {any} */ (payload)?.session_id,
+        sessionId,
       });
     } catch {
       // Never let a snapshot write break the user's statusline.

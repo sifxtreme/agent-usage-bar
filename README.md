@@ -21,7 +21,7 @@ A menu-bar **reader** — a native Swift app (recommended), or a SwiftBar plugin
 Claude Code statusline ──▶ hook writes ~/.claude/usage-bar/usage.json ──▶ menu-bar reader
 ```
 
-The hook merges each window (5 h, 7 d) into the previous snapshot. A **lower** % with the same or an older reset time is stale: the previous value stays. A newer reset time starts a new window and is accepted. Frozen sessions otherwise overwrite the file with an old figure (e.g. 20% while the real figure is 87%).
+The hook merges each window (5 h, 7 d) into the previous snapshot. Frozen sessions repeat an old figure, so a session's unchanged figure never moves the snapshot. A session that had an API reply since its last render (its `cost.total_api_duration_ms` or its figure changed) is believed, up or down: an early reset lowers the % and keeps the reset time. A session seen for the first time may only raise it. A reading from an older window is always stale, a newer reset time starts a new window, and a window whose reset time has passed is dropped. `sessions.json` holds what each session sent last; `rejected.jsonl` logs each refused reading once.
 
 ## Requirements
 

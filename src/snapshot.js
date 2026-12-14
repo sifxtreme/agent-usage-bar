@@ -58,25 +58,45 @@ export function readSnapshot(env = process.env) {
 }
 
 /**
- * Merge one window (5 h or 7 d) of a new payload into the previous snapshot.
- * Used % only rises inside one window. Long-lived sessions keep sending the % they saw at their last API
- * reply (2026-12-09: sessions froze at 20, 31, 32, 36 and 69 for hours while the real figure was 87, and each
- * one overwrote usage.json when it rendered). A LOWER % with the same or an older reset time is stale: keep
- * the previous value. A newer reset time is a new window: accept it.
+ * Merge one window (5 h or 7 d) of a new reading into the previous snapshot.
+ * Long-lived sessions keep sending the % they saw at their last API reply (2026-12-09: sessions froze at 20, 31,
+ * 32, 36 and 69 while the real figure was 87). `fresh` says whether the session had an API reply since its last
+ * render (its API time or its figure changed): true = believe it, up or down (an early reset keeps resets_at and
+ * lowers the %, 2026-12-14: the bar sat at 98 while the meter read 3); false = a repeat (never moves the snapshot);
+ * undefined = first sight of the session (may only raise). A reading from an older window is always stale. A window whose reset time has passed is dropped.
  * @param {number | null | undefined} prevPct
  * @param {number | null | undefined} prevReset
  * @param {number | null} pct
  * @param {number | null} reset
- * @returns {{ pct: number | null, resetAt: number | null }}
+ * @param {{ now?: number, fresh?: boolean }} [opts]
+ * @returns {{ pct: number | null, resetAt: number | null, rejected: boolean }}
  */
-export function mergeWindow(prevPct, prevReset, pct, reset) {
-  const stale =
-    pct !== null &&
-    typeof prevPct === 'number' &&
-    pct < prevPct &&
-    (reset === null || typeof prevReset !== 'number' || reset <= prevReset);
-  if (stale) return { pct: prevPct ?? null, resetAt: prevReset ?? null };
-  return { pct: pct ?? prevPct ?? null, resetAt: reset ?? prevReset ?? null };
+export function mergeWindow(prevPct, prevReset, pct, reset, opts = {}) {
+  const { now = 0, fresh } = opts;
+  if (typeof prevReset === 'number' && prevReset <= now) [prevPct, prevReset] = [null, null];
+  if (reset !== null && reset <= now) [pct, reset] = [null, null];
+  const older = reset !== null && typeof prevReset === 'number' && reset < prevReset;
+  const newer = reset !== null && (typeof prevReset !== 'number' || reset > prevReset);
+  const lower = pct !== null && typeof prevPct === 'number' && pct < prevPct;
+  if (!newer && typeof prevPct === 'number' && pct !== prevPct && pct !== null && (older || fresh === false || (lower && !fresh))) {
+    return { pct: prevPct ?? null, resetAt: prevReset ?? null, rejected: true };
+  }
+  return { pct: pct ?? prevPct ?? null, resetAt: reset ?? prevReset ?? null, rejected: false };
+}
+
+/**
+ * What each session sent last (sessions.json next to the snapshot), entries older than 8 days dropped.
+ * @param {string} file
+ * @param {number} now
+ * @returns {Record<string, { fiveHour: number|null, sevenDay: number|null, apiMs?: number|null, at: number }>}
+ */
+function readSeen(file, now) {
+  try {
+    const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Object.fromEntries(Object.entries(all).filter(([, v]) => now - v?.at < 8 * 86_400_000));
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -87,7 +107,7 @@ export function mergeWindow(prevPct, prevReset, pct, reset) {
  * Callers must not pass a usage object where both percentages are null.
  *
  * @param {import('./parse.js').Usage} usage
- * @param {{ now?: number, env?: NodeJS.ProcessEnv }} [opts]
+ * @param {{ now?: number, env?: NodeJS.ProcessEnv, sessionId?: unknown, apiMs?: unknown }} [opts]
  * @returns {Snapshot} the snapshot that was written
  */
 export function writeSnapshot(usage, opts = {}) {
@@ -95,8 +115,33 @@ export function writeSnapshot(usage, opts = {}) {
   const now = opts.now ?? Date.now();
   const prev = readSnapshot(env);
 
-  const five = mergeWindow(prev?.fiveHour, prev?.fiveHourResetAt, usage.fiveHour, usage.fiveHourResetAt);
-  const seven = mergeWindow(prev?.sevenDay, prev?.sevenDayResetAt, usage.sevenDay, usage.sevenDayResetAt);
+  const target = snapshotPath(env);
+  const dir = path.dirname(target);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+
+  const id = typeof opts.sessionId === 'string' ? opts.sessionId : null;
+  const seenFile = path.join(dir, 'sessions.json');
+  const seen = readSeen(seenFile, now);
+  const last = id ? seen[id] : undefined;
+  const apiMs = typeof opts.apiMs === 'number' ? opts.apiMs : null;
+  const replied = !!last && apiMs !== null && typeof last.apiMs === 'number' && apiMs !== last.apiMs;
+  const merged = /** @type {Record<'fiveHour' | 'sevenDay', ReturnType<typeof mergeWindow>>} */ ({});
+  for (const [key, resetKey] of /** @type {const} */ ([['fiveHour', 'fiveHourResetAt'], ['sevenDay', 'sevenDayResetAt']])) {
+    const pct = usage[key];
+    const changed = !last || replied || last[key] !== pct;
+    const m = mergeWindow(prev?.[key], prev?.[resetKey], pct, usage[resetKey], {
+      now,
+      fresh: replied ? true : typeof last?.[key] === 'number' ? changed : undefined,
+    });
+    merged[key] = m;
+    // Once per new value, not on every render.
+    if (m.rejected && changed) {
+      const line = { ts: now, window: key, sessionId: id, pct, resetAt: usage[resetKey], kept: m.pct, keptResetAt: m.resetAt };
+      fs.appendFileSync(path.join(dir, 'rejected.jsonl'), JSON.stringify(line) + '\n', { mode: 0o600 });
+    }
+  }
+  const five = merged.fiveHour;
+  const seven = merged.sevenDay;
 
   /** @type {Snapshot} */
   const next = {
@@ -108,9 +153,12 @@ export function writeSnapshot(usage, opts = {}) {
     sevenDayResetAt: seven.resetAt,
   };
 
-  const target = snapshotPath(env);
-  const dir = path.dirname(target);
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (id) {
+    seen[id] = { fiveHour: usage.fiveHour, sevenDay: usage.sevenDay, apiMs, at: now };
+    const seenTmp = path.join(dir, `.sessions.${process.pid}.tmp`);
+    fs.writeFileSync(seenTmp, JSON.stringify(seen), { mode: 0o600 });
+    fs.renameSync(seenTmp, seenFile);
+  }
 
   // Unique-ish temp name without Date.now collisions across rapid renders.
   const tmp = path.join(dir, `.usage.${process.pid}.tmp`);
@@ -155,7 +203,7 @@ export function appendHistoryIfChanged(prev, usage, opts) {
   return true;
 }
 
-/** The last JSON line of a file (reads only its tail), or null. */
+/** The last JSON line of a file (reads only its tail), or null. @param {string} file */
 function lastLine(file) {
   try {
     const fd = fs.openSync(file, 'r');
@@ -165,7 +213,7 @@ function lastLine(file) {
       const buf = Buffer.alloc(len);
       fs.readSync(fd, buf, 0, len, size - len);
       const lines = buf.toString('utf8').trim().split('\n');
-      return JSON.parse(lines[lines.length - 1]);
+      return JSON.parse(lines[lines.length - 1] ?? "");
     } finally {
       fs.closeSync(fd);
     }
