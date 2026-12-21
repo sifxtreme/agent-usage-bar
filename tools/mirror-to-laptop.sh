@@ -12,6 +12,8 @@ SSH=(ssh -o BatchMode=yes -o ConnectTimeout=5)
 snap="$HOME/.claude/usage-bar/usage.json"
 roll=$(ls -t "$HOME"/.codex/sessions/*/*/*/rollout-*.jsonl 2>/dev/null | grep -v /9999/ | head -1)
 if [ "${1:-}" = "--dry-run" ]; then echo "would copy: $snap ; ${roll:-no codex rollout} -> $LAPTOP"; exit 0; fi
+# A sleeping laptop is normal, not a failure (machine-health reports an unreachable Mac): the next run copies.
+"${SSH[@]}" "$LAPTOP" true 2>/dev/null; [ $? -eq 255 ] && { echo "laptop unreachable, nothing copied"; exit 0; }
 rc=0
 [ -f "$snap" ] && { rsync -t -e "${SSH[*]}" "$snap" "$LAPTOP:.claude/usage-bar/usage.json" || rc=1; }
 if [ -n "$roll" ]; then
